@@ -91,7 +91,7 @@ test("with the server down the podium shows this device's jumps and says so", as
  * bare WebGL context then makes the renderer fail, as a broken GPU or a failed
  * download would.
  */
-async function bootWithWebGL({ headSettles = false } = {}) {
+async function bootWithWebGL({ headSettles = false, coarse = false } = {}) {
   const { html, code } = loadPage("games/christmas-2026/");
   const reloads = [];
   const virtualConsole = new VirtualConsole();
@@ -115,7 +115,7 @@ async function bootWithWebGL({ headSettles = false } = {}) {
     });
   }
   window.requestAnimationFrame = () => 0;
-  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  window.matchMedia = (query) => ({ matches: query === "(pointer: coarse)" && coarse, addEventListener() {}, removeEventListener() {} });
   window.fetch = reply({ top: [], mine: null, closesAt: null, closed: false });
   window.console.warn = () => {};
   window.console.error = () => {};
@@ -141,3 +141,31 @@ test("if the jump fails to load, Start offers to try again, and does", async () 
   assert.equal(reloads.length, 1, "tapping it reloads the page");
 });
 
+// --- how to play --------------------------------------------------------------
+
+const howTo = (doc) => doc.querySelector("#startScreen .how").textContent.replace(/\s+/g, " ");
+
+test("on a computer the start screen names the mouse and the space bar", async () => {
+  const { doc } = await bootWithWebGL();
+  const how = howTo(doc);
+  assert.match(how, /Click or press the space bar to push off/);
+  assert.match(how, /Click or press the space bar again right at the lip/);
+  assert.match(how, /Hold the mouse button or space bar to glide/);
+  assert.doesNotMatch(how, /Tap/);
+});
+
+test("on a phone it says tap", async () => {
+  const { doc } = await bootWithWebGL({ coarse: true });
+  const how = howTo(doc);
+  assert.match(how, /Tap to push off/);
+  assert.match(how, /Tap again right at the lip/);
+  assert.match(how, /Hold to glide/);
+  assert.doesNotMatch(how, /space|click|mouse/i);
+});
+
+test("the try-again button speaks the device's language too", async () => {
+  const mouse = await bootWithWebGL({ headSettles: true });
+  assert.match(mouse.doc.getElementById("startBtn").textContent, /Click to try again/);
+  const touch = await bootWithWebGL({ headSettles: true, coarse: true });
+  assert.match(touch.doc.getElementById("startBtn").textContent, /Tap to try again/);
+});
