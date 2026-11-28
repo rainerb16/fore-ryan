@@ -327,3 +327,49 @@ for (const [name, page, target] of [
     assert.equal(made[0].state, "running");
   });
 }
+
+// --- the arcade's room tone ---------------------------------------------------
+
+test("the arcade hums like a room of machines, with no rushing noise that sounds like wind", async () => {
+  const lobby = buildSync({
+    entryPoints: ["src/lobby/audio.ts"],
+    bundle: true,
+    format: "iife",
+    globalName: "Lobby",
+    write: false,
+    logLevel: "warning",
+  }).outputFiles[0].text;
+  const dom = new JSDOM("<!doctype html><body></body>", { url: "https://fore-ryan.test/", runScripts: "outside-only", pretendToBeVisual: true });
+  const { window } = dom;
+  fakeAudio(window);
+  const sources = [];
+  const hums = [];
+  const gains = [];
+  window.AudioContext.prototype.createBufferSource = function () {
+    const source = stub();
+    sources.push(source);
+    return source;
+  };
+  window.AudioContext.prototype.createGain = function () {
+    const gain = stub();
+    gains.push(gain);
+    return gain;
+  };
+  window.AudioContext.prototype.createOscillator = function () {
+    const osc = stub();
+    hums.push(osc);
+    return osc;
+  };
+  window.eval(`${lobby}\nwindow.Lobby = Lobby;`);
+  window.Lobby.listenForTaps();
+  tap(window);
+  await settle();
+  window.close(); // ends the attract-mode blip timer, which would keep the test alive
+
+  assert.equal(sources.length, 0, "no noise at all");
+  const freqs = hums.map((o) => o.frequency.value).sort((a, b) => a - b);
+  assert.deepEqual(freqs, [60, 120, 180], "mains hum and its overtones, which laptop speakers can play");
+  // Every gain but the master (made first) is the hum's: together kept below the old hum and rumble.
+  const hum = gains.slice(1).reduce((sum, g) => sum + g.gain.value, 0);
+  assert.ok(hum > 0 && hum <= 0.04, `room tone level ${hum}`);
+});

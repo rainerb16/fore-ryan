@@ -12,8 +12,8 @@ let blipTimer = 0;
 const audio = createAudio({
   muteKey: "arcade.muted",
   level: 0.7,
-  onReady(ctx, master, noise) {
-    roomTone(ctx, master, noise);
+  onReady(ctx, master) {
+    roomTone(ctx, master);
     scheduleBlip();
   },
 });
@@ -26,25 +26,20 @@ export const listenForTaps = audio.listen;
 /** No more sound on this page: the 3D arcade has gone. */
 export const stopSound = audio.stop;
 
-/** The hum of a room full of machines: mains hum and a low, soft rumble. */
-function roomTone(c: AudioContext, out: AudioNode, noise: AudioBuffer): void {
-  const hum = c.createOscillator();
-  hum.frequency.value = 60;
-  const humGain = c.createGain();
-  humGain.gain.value = 0.012;
-  hum.connect(humGain).connect(out);
-  hum.start();
-
-  const rumble = c.createBufferSource();
-  rumble.buffer = noise;
-  rumble.loop = true;
-  const low = c.createBiquadFilter();
-  low.type = "lowpass";
-  low.frequency.value = 220;
-  const rumbleGain = c.createGain();
-  rumbleGain.gain.value = 0.03;
-  rumble.connect(low).connect(rumbleGain).connect(out);
-  rumble.start();
+/**
+ * The hum of a room full of machines: mains hum and two overtones, like
+ * fluorescent tubes. The overtones are what laptop and phone speakers can play.
+ * No noise bed: filtered noise reads as wind, as if the ski jump had followed you out.
+ */
+function roomTone(c: AudioContext, out: AudioNode): void {
+  for (const [freq, level] of [[60, 0.012], [120, 0.012], [180, 0.008]]) {
+    const hum = c.createOscillator();
+    hum.frequency.value = freq;
+    const gain = c.createGain();
+    gain.gain.value = level;
+    hum.connect(gain).connect(out);
+    hum.start();
+  }
 }
 
 function panned(pan: number): AudioNode | null {

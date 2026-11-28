@@ -9,11 +9,14 @@ import { armPost, loadPodium } from "./board";
 import { buildDancer } from "./dancer";
 import { buildDisco } from "./disco";
 import { createStepClock } from "./clock";
+import { coachLine, deviceOf, learnedFrom, LET_GO, SAY } from "./coach";
 import { attachInput, inputUntil, readLook, resetInput } from "./input";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const BEST_KEY = "skijump.best";
+/** Set after the first clean landing, which ends the coaching. */
+const TRAINED_KEY = "skijump.trained";
 const HEAD_SRC = "/assets/ryan/ryan-head-floating.png";
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -36,6 +39,13 @@ const callout = $("callout");
 
 const metres = (m: number): string => `${m.toFixed(1)} m`;
 const best = (): number => parseFloat(store.get(BEST_KEY, "0")) || 0;
+const trained = (): boolean => store.get(TRAINED_KEY, "") === "1";
+
+const device = deviceOf(window.matchMedia?.bind(window));
+const say = SAY[device];
+for (const el of document.querySelectorAll<HTMLElement>("[data-say]")) {
+  el.textContent = say[el.dataset.say as keyof typeof say] ?? el.textContent;
+}
 
 function showBest(): void {
   const b = best();
@@ -46,6 +56,8 @@ let calloutTimer = 0;
 function call(text: string, bad = false, ms = 1400): void {
   callout.textContent = text;
   callout.classList.toggle("bad", bad);
+  // Instructions run longer than a shout and need smaller type to fit.
+  callout.classList.toggle("long", text.length > 20);
   callout.classList.add("on");
   clearTimeout(calloutTimer);
   if (ms > 0) calloutTimer = window.setTimeout(() => callout.classList.remove("on"), ms);
@@ -111,10 +123,18 @@ async function boot(): Promise<void> {
   let token: Promise<string | null> = Promise.resolve(null);
   /** Whether this jump cleared the Christmas line. */
   let christmas = false;
+  /** The coaching line on screen, so it is only shown or hidden when it changes. */
+  let coaching: string | null = null;
+  /** Read once per jump: the flag only changes as a jump ends. */
+  let isTrained = trained();
 
   function start(): void {
+    // A button left focused once hidden would take the space bar, and pressing it again restarts the jump.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     hush();
     christmas = false;
+    coaching = null;
+    isTrained = trained();
     jump = newJump();
     Object.assign(prev, jump);
     view.reset();
@@ -127,7 +147,7 @@ async function boot(): Promise<void> {
     podiumScreen.hidden = true;
     hud.hidden = false;
     playing = true;
-    call("Tap to push off", false, 0);
+    call(say.pushOff, false, 0);
   }
 
   function finish(): void {
@@ -148,6 +168,7 @@ async function boot(): Promise<void> {
         `${jump.quality} take-off · ${christmas && isBest ? "new personal best!" : `best ${metres(best())}`}`;
       if (isBest && !christmas) sfx.best();
     }
+    if (learnedFrom(jump)) store.set(TRAINED_KEY, "1");
     showHint(d);
     resultScreen.hidden = false;
     void armPost(jump, token, openPodium);
@@ -167,10 +188,23 @@ async function boot(): Promise<void> {
     }
   }
 
+  /** Shows or clears the new-player nudge as the flight goes on. */
+  function coach(): void {
+    if (jump.phase !== "flight") {
+      coaching = null;
+      return;
+    }
+    const line = coachLine(jump, device, isTrained);
+    if (line === coaching) return;
+    if (line) call(line, line === LET_GO, 0);
+    else if (coaching) hideCallout();
+    coaching = line;
+  }
+
   /** Callouts as the jump moves from one phase to the next. */
   function onPhase(from: Jump["phase"], to: Jump["phase"]): void {
     if (from === "ready" && to === "inrun") {
-      call("Tap at the lip!", false, 0);
+      call(say.atLip, false, 0);
       sfx.pushOff();
     }
     if (to === "flight") {
@@ -221,6 +255,7 @@ async function boot(): Promise<void> {
             onPhase(lastPhase, jump.phase);
             lastPhase = jump.phase;
           }
+          coach();
         },
         () => timeScale(jump),
       );
@@ -246,14 +281,14 @@ async function boot(): Promise<void> {
   // never shares the button with a working Start).
   startBtn.addEventListener("click", start);
   startBtn.disabled = false;
-  startBtn.textContent = "Tap to start";
+  startBtn.textContent = say.start;
 }
 
 void boot().catch((err: unknown) => {
   // A failed download or a GPU that can't run the scene: offer another go
   // rather than leave Start doing nothing.
   console.error("The ski jump failed to load.", err);
-  startBtn.textContent = "Couldn't load. Tap to try again";
+  startBtn.textContent = say.retry;
   startBtn.disabled = false;
   startBtn.addEventListener("click", () => window.location.reload());
 });
