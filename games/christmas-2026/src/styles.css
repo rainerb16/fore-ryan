@@ -84,6 +84,7 @@ body {
   transition: opacity 0.2s, transform 0.2s;
 }
 #callout.on { opacity: 1; transform: scale(1); }
+#callout.long { font-size: clamp(24px, 6vw, 40px); padding: 0 16px; }
 #callout.bad { color: var(--red); text-shadow: 0 0 18px rgba(230, 57, 70, 0.55); }
 
 .overlay {
