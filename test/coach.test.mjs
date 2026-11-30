@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), "coach-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const outfile = join(dir, "coach.mjs");
 await build({ entryPoints: ["games/christmas-2026/src/coach.ts"], outfile, bundle: true, format: "esm", platform: "neutral", logLevel: "warning" });
-const { coachLine, deviceOf, GRADE_FOR, learnedFrom, LET_GO, SAY } = await import("file://" + outfile);
+const { coachLine, deviceOf, GRADE_FOR, learnedFrom, LET_GO, SAY, windLabel } = await import("file://" + outfile);
 
 const rules = join(dir, "rules.mjs");
 await build({ entryPoints: ["games/christmas-2026/rules/index.ts"], outfile: rules, bundle: true, format: "esm", platform: "neutral", logLevel: "warning" });
@@ -123,4 +123,13 @@ test("nothing to coach outside the flight", () => {
   assert.equal(coachLine(j, "touch", false), null);
   step(j, { pressed: true, held: false }, DT);
   assert.equal(coachLine(j, "touch", false), null);
+});
+
+test("the wind reads as a headwind, a tailwind or calm, in m/s", () => {
+  assert.deepEqual(windLabel(2.43), { text: "🌬 2.4 m/s headwind", kind: "head" });
+  assert.deepEqual(windLabel(-1.06), { text: "🌬 1.1 m/s tailwind", kind: "tail" });
+  assert.deepEqual(windLabel(0.04), { text: "🌬 calm", kind: "calm" });
+  assert.deepEqual(windLabel(-0.04), { text: "🌬 calm", kind: "calm" });
+  assert.deepEqual(windLabel(0), { text: "🌬 calm", kind: "calm" });
+  assert.deepEqual(windLabel(4), { text: "🌬 4.0 m/s headwind", kind: "head" });
 });

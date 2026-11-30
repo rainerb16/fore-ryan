@@ -64,7 +64,20 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
+
+/* Green helps, red hurts, as on TV ski jumping. */
+#windout {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+#windout[data-kind="head"] { color: #7ee08a; }
+#windout[data-kind="tail"] { color: #ff8a80; }
 
 #callout {
   position: fixed;

@@ -60,3 +60,12 @@ export function coachLine(j: Jump, device: Device, trained: boolean): string | n
   if (j.bestGlide > 0 || j.time - j.takeoffTime < GRADE_FOR) return null;
   return SAY[device].holdNow;
 }
+
+export type WindKind = "head" | "tail" | "calm";
+
+/** The wind as the corner display shows it. Headwind is positive. */
+export function windLabel(mps: number): { text: string; kind: WindKind } {
+  const speed = Math.abs(mps).toFixed(1);
+  if (speed === "0.0") return { text: "🌬 calm", kind: "calm" };
+  return mps > 0 ? { text: `🌬 ${speed} m/s headwind`, kind: "head" } : { text: `🌬 ${speed} m/s tailwind`, kind: "tail" };
+}

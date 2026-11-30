@@ -23,11 +23,19 @@ export const PHYSICS = {
   perfectWindow: 0.07,
   /** No tap by the lip: a press this soon after still gives a feeble pop. */
   lateWindow: 0.2,
-  /** Upward kick at take-off, in m/s, by timing. */
-  pop: { perfect: 3.4, good: 2.4, late: 1.0 },
+  /**
+   * Upward kick at take-off, in m/s: strongest for a tap right at the lip,
+   * weakest at the start of the window, and a feeble one for a late tap.
+   */
+  pop: { atLip: 3.6, atWindowStart: 1.6, late: 0.8 },
   /** Flight lift and drag, leaning forward (holding) and not. */
   lift: { held: 0.0019, free: 0.0009 },
   drag: { held: 0.0014, free: 0.0026 },
+  /**
+   * How much harder the wind acts than its real speed would. True to life it
+   * barely moves a game-length jump; this makes the strongest wind worth a few metres.
+   */
+  windFeel: 3,
   /** Slow motion for this long after take-off (simulation seconds). */
   slowmoFor: 1.4,
   slowmoScale: 0.3,
@@ -35,6 +43,33 @@ export const PHYSICS = {
   outrunFor: 5,
   outrunDecel: 4,
 } as const;
+
+/**
+ * One jump's wind, in m/s along the hill: positive is a headwind (helps, more
+ * lift), negative a tailwind. A steady part plus gusts that rise and fall.
+ */
+export interface Wind {
+  base: number;
+  /** The most the gusts add or take away. */
+  gust: number;
+  /** Where in their cycle the gusts start, so jumps differ. */
+  phase: number;
+}
+
+export const CALM: Wind = { base: 0, gust: 0, phase: 0 };
+/** The steady part and the gusts never add up to more than this. */
+export const MAX_WIND = 4;
+const MAX_BASE = 2.5;
+
+/** The wind at `t` simulation seconds into the jump. Two waves, so gusts don't repeat evenly. */
+export const windAt = (w: Wind, t: number): number =>
+  w.base + w.gust * (0.6 * Math.sin(1.3 * t + w.phase) + 0.4 * Math.sin(3.1 * t + 2.7 * w.phase));
+
+/** A wind for a new jump, from a source of numbers in 0..1. */
+export function randomWind(rand: () => number): Wind {
+  const base = (rand() * 2 - 1) * MAX_BASE;
+  return { base, gust: rand() * (MAX_WIND - Math.abs(base)), phase: rand() * 2 * Math.PI };
+}
 
 export interface Input {
   /** Pressed down since the last step. */
@@ -63,12 +98,15 @@ export interface Jump {
   glide: number;
   bestGlide: number;
   crashed: boolean;
+  wind: Wind;
+  /** Wind summed over each flight step, for the average the jump flew through. */
+  flightWind: number;
   /** Metres along the hill from the lip, once landed. */
   distance: number | null;
   landedTime: number;
 }
 
-export const newJump = (): Jump => ({
+export const newJump = (wind: Wind = CALM): Jump => ({
   phase: "ready",
   time: 0,
   s: 0,
@@ -84,6 +122,8 @@ export const newJump = (): Jump => ({
   glide: 0,
   bestGlide: 0,
   crashed: false,
+  wind,
+  flightWind: 0,
   distance: null,
   landedTime: 0,
 });
@@ -106,10 +146,17 @@ function takeOff(j: Jump): void {
   j.vy = -Math.sin(a) * j.speed;
   if (j.tapAt !== null) {
     j.quality = gradeTap(j.tapAt);
-    pop(j, PHYSICS.pop[j.quality]);
+    pop(j, popFor(j.tapAt));
   } else {
     j.quality = "late"; // a press in the next moment can still add a little
   }
+}
+
+/** The take-off kick for a tap `tapAt` seconds before (negative) the lip: harder the nearer it is. */
+function popFor(tapAt: number): number {
+  const { atLip, atWindowStart } = PHYSICS.pop;
+  const early = Math.min(Math.abs(tapAt) / PHYSICS.earlyWindow, 1);
+  return atLip + (atWindowStart - atLip) * early;
 }
 
 /** A kick perpendicular to the take-off table. */
@@ -143,12 +190,17 @@ function stepFlight(j: Jump, input: Input, dt: number): void {
   j.glide = j.holding ? j.glide + dt : 0;
   j.bestGlide = Math.max(j.bestGlide, j.glide);
 
-  const u = Math.hypot(j.vx, j.vy);
+  const wind = windAt(j.wind, j.time);
+  j.flightWind += wind * dt;
+  // Lift and drag come from the air rushing past, so a headwind adds to it.
+  const ax = j.vx + wind * PHYSICS.windFeel;
+  const ay = j.vy;
+  const u = Math.hypot(ax, ay);
   const cl = j.holding ? lift.held : lift.free;
   const cd = j.holding ? drag.held : drag.free;
-  // Lift acts at right angles to the direction of travel, drag against it.
-  j.vx += (-cd * u * j.vx + cl * u * -j.vy) * dt;
-  j.vy += (-cd * u * j.vy + cl * u * j.vx - gravity) * dt;
+  // Lift acts at right angles to the airflow, drag against it.
+  j.vx += (-cd * u * ax + cl * u * -ay) * dt;
+  j.vy += (-cd * u * ay + cl * u * ax - gravity) * dt;
   j.x += j.vx * dt;
   j.y += j.vy * dt;
 
