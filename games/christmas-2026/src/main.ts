@@ -3,13 +3,13 @@ import { runLoop } from "../../../shared/loop";
 import { runTokens } from "../../../shared/scores";
 import { store } from "../../../shared/storage";
 import { hasWebGL, unlessContextLost } from "../../../shared/webgl";
-import { CHRISTMAS_LINE_M, distanceAt, GAME_ID, newJump, PHYSICS, step, timeScale, type Jump } from "../rules";
+import { CHRISTMAS_LINE_M, distanceAt, GAME_ID, newJump, PHYSICS, randomWind, step, timeScale, windAt, type Jump } from "../rules";
 import { hush, isMuted, JINGLE_SECONDS, setLayers, setMuted, sfx } from "./audio";
 import { armPost, loadPodium } from "./board";
 import { buildDancer } from "./dancer";
 import { buildDisco } from "./disco";
 import { createStepClock } from "./clock";
-import { coachLine, deviceOf, learnedFrom, LET_GO, SAY } from "./coach";
+import { coachLine, deviceOf, learnedFrom, LET_GO, SAY, windLabel } from "./coach";
 import { attachInput, inputUntil, readLook, resetInput } from "./input";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -35,9 +35,11 @@ const resultScreen = $("resultScreen");
 const podiumScreen = $("podiumScreen");
 const hud = $("hud");
 const readout = $("readout");
+const windout = $("windout");
 const callout = $("callout");
 
-const metres = (m: number): string => `${m.toFixed(1)} m`;
+/** To the centimetre, as the podium shows it. */
+const metres = (m: number): string => `${m.toFixed(2)} m`;
 const best = (): number => parseFloat(store.get(BEST_KEY, "0")) || 0;
 const trained = (): boolean => store.get(TRAINED_KEY, "") === "1";
 
@@ -135,7 +137,7 @@ async function boot(): Promise<void> {
     christmas = false;
     coaching = null;
     isTrained = trained();
-    jump = newJump();
+    jump = newJump(randomWind(Math.random));
     Object.assign(prev, jump);
     view.reset();
     lastPhase = jump.phase;
@@ -267,8 +269,12 @@ async function boot(): Promise<void> {
       else setLayers(0, 0);
       readout.textContent =
         jump.phase === "inrun" ? `${Math.round(jump.speed * 3.6)} km/h`
-        : jump.phase === "flight" ? metres(distanceAt(Math.max(jump.x, 0)))
+        // Tenths while flying: centimetres would flicker too fast to read.
+        : jump.phase === "flight" ? `${distanceAt(Math.max(jump.x, 0)).toFixed(1)} m`
         : jump.distance !== null ? metres(jump.distance) : "";
+      const wind = windLabel(windAt(jump.wind, jump.time));
+      windout.textContent = wind.text;
+      windout.dataset.kind = wind.kind;
     }
 
     if (!playing) setLayers(0, 0);

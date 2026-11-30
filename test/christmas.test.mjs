@@ -41,8 +41,8 @@ test("without WebGL the ski jump says so plainly, with no errors", async () => {
 
 test("the podium shows the top three on their steps and the rest below, mine highlighted", async () => {
   const top = [
-    entry(1, "Ryan", 14812),
-    entry(2, "<b>Dana</b>", 13870),
+    entry(1, "Ryan", 14868),
+    entry(2, "<b>Dana</b>", 14862),
     entry(3, "Sam", 12005),
     entry(4, "Lee", 11000),
     entry(5, "Kim", 10450),
@@ -60,7 +60,9 @@ test("the podium shows the top three on their steps and the rest below, mine hig
   const steps = [...doc.querySelectorAll("#podium .who")].map((n) => n.textContent);
   assert.deepEqual(steps, ["<b>Dana</b>", "Ryan", "Sam"]);
   assert.equal(doc.querySelector("#podium b"), null);
-  assert.equal(doc.querySelector("#podium .place-1 .far").textContent, "148.1 m");
+  // To the centimetre, so close jumps don't look tied.
+  assert.equal(doc.querySelector("#podium .place-1 .far").textContent, "148.68 m");
+  assert.equal(doc.querySelector("#podium .place-2 .far").textContent, "148.62 m");
 
   const rows = [...doc.querySelectorAll("#boardList li")];
   assert.deepEqual(rows.map((r) => r.querySelector(".who").textContent), ["Lee", "Kim"]);

@@ -70,6 +70,7 @@ const RULES: Record<string, Omit<ServerGame, "entry">> = {
             crashed: d.crashed,
             best_glide_ms: d.best_glide_ms,
             duration_ms: d.duration_ms,
+            ...(d.wind_mps !== undefined ? { wind_mps: d.wind_mps } : {}),
             ...(verdict.flagged ? { flag_reasons: verdict.reasons } : {}),
           },
         },
