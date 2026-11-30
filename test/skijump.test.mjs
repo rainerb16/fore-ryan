@@ -71,6 +71,126 @@ test("better timing goes farther", () => {
   assert.ok(perfect > good && good > late, `${perfect} > ${good} > ${late}`);
 });
 
+test("a tap nearer the lip pops harder, even inside the perfect window", () => {
+  const close = jump(0.02, 0.3);
+  const edge = jump(0.06, 0.3);
+  assert.equal(close.quality, "perfect");
+  assert.equal(edge.quality, "perfect");
+  assert.ok(close.distance > edge.distance + 1, `${close.distance} vs ${edge.distance}`);
+});
+
+// --- wind -------------------------------------------------------------------
+
+const steady = (base) => ({ base, gust: 0, phase: 0 });
+
+/** The farthest clean landing for this tap and wind, trying every release. */
+function bestClean(tapBefore, wind, tapAfterLip = false) {
+  let far = 0;
+  for (let hold = 0; hold < 6; hold += 0.02) {
+    const j = R.simulate(tapBefore, (j) => j.time - j.takeoffTime < hold, tapAfterLip, wind);
+    if (!j.crashed) far = Math.max(far, j.distance);
+  }
+  return far;
+}
+
+test("a headwind carries a jump farther and a tailwind cuts it short", () => {
+  const calm = bestClean(0.02, R.CALM);
+  const head = bestClean(0.02, steady(R.MAX_WIND));
+  const tail = bestClean(0.02, steady(-R.MAX_WIND));
+  // A few metres either way: enough to matter, not enough to beat timing.
+  assert.ok(head - calm > 3 && head - calm < 7, `headwind ${head} vs calm ${calm}`);
+  assert.ok(calm - tail > 3 && calm - tail < 9, `tailwind ${tail} vs calm ${calm}`);
+});
+
+test("gusts change the wind during a jump, the same way every time", () => {
+  const wind = { base: 1, gust: 1.5, phase: 2 };
+  const seen = [0, 1, 2, 3, 4, 5].map((t) => R.windAt(wind, t));
+  assert.ok(Math.max(...seen) - Math.min(...seen) > 0.5, seen.join(", "));
+  const a = R.simulate(0.03, (j) => j.time - j.takeoffTime < 3, false, wind);
+  const b = R.simulate(0.03, (j) => j.time - j.takeoffTime < 3, false, wind);
+  assert.equal(a.distance, b.distance);
+});
+
+test("a random wind never blows harder than the strongest wind", () => {
+  let n = 0;
+  const rand = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
+  for (const r of [() => 0, () => 0.999999, rand]) {
+    for (let i = 0; i < 200; i++) {
+      const wind = R.randomWind(r);
+      for (let t = 0; t < 40; t += 0.25) {
+        assert.ok(Math.abs(R.windAt(wind, t)) <= R.MAX_WIND + 1e-9, `${JSON.stringify(wind)} at ${t}`);
+      }
+    }
+  }
+});
+
+test("no tap timing and no wind goes past what the server allows", () => {
+  for (const wind of [steady(R.MAX_WIND), steady(-R.MAX_WIND), R.CALM, { base: 2, gust: 1.5, phase: 1 }]) {
+    for (let tap = 0.005; tap <= 0.07; tap += 0.005) {
+      const j = R.simulate(tap, () => true, false, wind);
+      assert.ok(j.distance <= R.LONGEST.perfect, `tap ${tap}: ${j.distance} > ${R.LONGEST.perfect}`);
+    }
+  }
+});
+
+test("a perfect jump in the strongest headwind is accepted, not flagged", () => {
+  const wind = steady(R.MAX_WIND);
+  const landsAt = R.simulate(R.TAP_AT_LIP, () => true, false, wind).landedTime;
+  const j = R.simulate(R.TAP_AT_LIP, (j) => j.time < landsAt - 0.05, false, wind);
+  assert.equal(j.crashed, false);
+  const v = R.judgeJump(R.detailsOf(j));
+  assert.equal(v.ok, true);
+  assert.equal(v.flagged, false, v.reasons?.join("; "));
+});
+
+test("a late take-off never reaches the gold line, in any wind", () => {
+  let n = 7;
+  const rand = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
+  const winds = [steady(R.MAX_WIND), ...Array.from({ length: 8 }, () => R.randomWind(rand))];
+  for (const wind of winds) {
+    for (const tapAfterLip of [true, false]) {
+      const far = bestClean(null, wind, tapAfterLip);
+      assert.ok(far < R.CHRISTMAS_LINE_M, `${JSON.stringify(wind)}: ${far} m`);
+    }
+  }
+});
+
+test("the quickest real run is never flagged as too quick, in any wind", () => {
+  for (const wind of [steady(R.MAX_WIND), R.CALM, steady(-R.MAX_WIND)]) {
+    const j = R.simulate(null, () => false, false, wind);
+    assert.ok(j.time * 1000 >= R.SHORTEST_RUN_MS, `${JSON.stringify(wind)}: ${j.time * 1000} ms`);
+  }
+});
+
+test("the wind only acts in the air: every wind reaches the lip at the same speed", () => {
+  const atLip = (wind) => {
+    const j = R.newJump(wind);
+    R.step(j, { pressed: true, held: false }, 1 / 120);
+    while (j.phase === "inrun") R.step(j, { pressed: false, held: false }, 1 / 120);
+    return Math.hypot(j.vx, j.vy);
+  };
+  assert.equal(atLip(steady(R.MAX_WIND)), atLip(R.CALM));
+  assert.equal(atLip(steady(-R.MAX_WIND)), atLip(R.CALM));
+});
+
+test("random winds blow both ways, some head and some tail", () => {
+  assert.ok(R.randomWind(() => 0).base < -1);
+  assert.ok(R.randomWind(() => 0.999).base > 1);
+});
+
+test("a good take-off can never go as far as the best perfect one", () => {
+  assert.ok(R.LONGEST.good < R.LONGEST.perfect);
+  assert.ok(R.LONGEST.late < R.LONGEST.good);
+});
+
+test("a jump reports the average wind it flew through, headwind positive", () => {
+  assert.equal(R.detailsOf(jump(0.02, 0.3)).wind_mps, 0);
+  const j = R.simulate(0.02, (j) => j.time - j.takeoffTime < 2, false, steady(2.5));
+  assert.equal(R.detailsOf(j).wind_mps, 2.5);
+  const t = R.simulate(0.02, (j) => j.time - j.takeoffTime < 2, false, steady(-1.2));
+  assert.equal(R.detailsOf(t).wind_mps, -1.2);
+});
+
 // --- flight and landing -----------------------------------------------------
 
 test("holding through touchdown is a crash", () => {
@@ -179,6 +299,23 @@ test("a distance outside 0–250 m is flagged and capped", () => {
   const v = R.judgeJump({ ...honest(), distance_m: 900 });
   assert.equal(v.flagged, true);
   assert.equal(v.points, 25000);
+});
+
+test("a jump without a wind, from a page loaded before there was wind, is still accepted", () => {
+  const { wind_mps, ...old } = honest();
+  const v = R.judgeJump(old);
+  assert.equal(v.ok, true);
+  assert.equal(v.flagged, false, v.reasons?.join("; "));
+});
+
+test("a wind that is not a number is refused, and one stronger than any wind is flagged", () => {
+  assert.equal(R.judgeJump({ ...honest(), wind_mps: "breezy" }).ok, false);
+  const v = R.judgeJump({ ...honest(), wind_mps: 30 });
+  assert.equal(v.ok, true);
+  assert.equal(v.flagged, true);
+  for (const wind_mps of [R.MAX_WIND, -R.MAX_WIND]) {
+    assert.equal(R.judgeJump({ ...honest(), wind_mps }).flagged, false, `${wind_mps} m/s is a real wind`);
+  }
 });
 
 test("a run quicker than the hill allows is flagged", () => {

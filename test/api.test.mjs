@@ -572,6 +572,17 @@ test("a ski jump is scored from its distance, in centimetres, and stored with it
   assert.deepEqual(runs[0].details, jump());
 });
 
+test("a ski jump's wind is stored with its stats", async () => {
+  const res = await post(jumpSubmission({}, { wind_mps: 1.8 }));
+  assert.equal(res.status, 200);
+  assert.equal(runs[0].details.wind_mps, 1.8);
+});
+
+test("a ski jump with a wind that is not a number is refused", async () => {
+  assert.equal((await post(jumpSubmission({}, { wind_mps: "gale" }))).status, 422);
+  assert.equal(runs.length, 0);
+});
+
 test("a crashed jump does not count", async () => {
   assert.equal((await post(jumpSubmission({}, { crashed: true }))).status, 422);
   assert.equal(runs.length, 0);

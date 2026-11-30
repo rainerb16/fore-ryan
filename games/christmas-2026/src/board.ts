@@ -19,8 +19,8 @@ const boardStatus = $("boardStatus");
 /** The podium plus the list under it. */
 const BOARD_LIMIT = 10;
 
-/** Points are centimetres. */
-export const metres = (points: number): string => `${(points / 100).toFixed(1)} m`;
+/** Points are centimetres, shown in full so close jumps don't look tied. */
+export const metres = (points: number): string => `${(points / 100).toFixed(2)} m`;
 
 let pending: { details: JumpDetails; token: string } | null = null;
 let posting = false;
